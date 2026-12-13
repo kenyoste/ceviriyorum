@@ -1,0 +1,9 @@
+venv/
+model/
+model-small/
+build/
+dist/
+__pycache__/
+*.spec
+ayarlar.json
+hata.log
