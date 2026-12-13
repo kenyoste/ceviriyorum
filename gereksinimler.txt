@@ -1,6 +1,8 @@
 PySide6
 faster-whisper
 sounddevice
+sentencepiece
+huggingface_hub
 numpy
 requests
 nvidia-cublas-cu12

@@ -36,7 +36,7 @@ Exe imzasız olduğu için Windows "bilinmeyen yayıncı" uyarısı verebilir: *
 
 ## Gizlilik
 
-Ses bilgisayarından çıkmaz; tanıma yerel [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ile yapılır. Çeviri için yazıya dönen metin Google Translate'in anahtarsız (resmi olmayan) adresine, o çalışmazsa [MyMemory](https://mymemory.translated.net/) servisine gönderilir.
+Ses bilgisayarından çıkmaz; tanıma yerel [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ile yapılır. Çeviri için yazıya dönen metin Google Translate'in anahtarsız (resmi olmayan) adresine, o çalışmazsa [MyMemory](https://mymemory.translated.net/) servisine gönderilir. İkisi de olmazsa (kota, internet yok) çeviri bilgisayarda [NLLB-200 1.3B](https://huggingface.co/facebook/nllb-200-distilled-1.3B) modeliyle yapılır; model ilk açılışta arka planda indirilir (1,4 GB). Kalitesi internet servislerinden biraz düşüktür.
 
 ## Kaynaktan çalıştırma
 
@@ -61,8 +61,9 @@ venv\Scripts\python derle.py
 | `altyazi.py` | Alt yazı penceresi |
 | `tanima.py` | Mikrofon ve konuşma tanıma |
 | `ceviri.py` | Çeviri |
+| `yerel_ceviri.py` | Yedek, internetsiz çeviri |
 | `ayarlar.py` | Diller, ayarlar, hazır stiller |
 
 ## Lisans
 
-Kod [MIT](LICENSE) lisanslıdır. `fontlar/` klasöründeki Kanit, Oswald ve Noto Sans yazı tipleri SIL Open Font License 1.1 ile dağıtılır. Exe paketi ayrıca Qt/PySide6 (LGPL), faster-whisper ve CTranslate2 (MIT) ile NVIDIA cuBLAS/cuDNN (NVIDIA lisansı) içerir.
+Kod [MIT](LICENSE) lisanslıdır. `fontlar/` klasöründeki Kanit, Oswald ve Noto Sans yazı tipleri SIL Open Font License 1.1 ile dağıtılır. Exe paketi ayrıca Qt/PySide6 (LGPL), faster-whisper ve CTranslate2 (MIT) ile NVIDIA cuBLAS/cuDNN (NVIDIA lisansı) içerir. Ayrıca indirilen yedek çeviri modeli NLLB-200 [CC-BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) lisanslıdır: **ticari amaçla kullanılamaz**.

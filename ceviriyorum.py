@@ -1,5 +1,6 @@
 """Çeviriyorum masaüstü — yönetim paneli ve uygulama girişi."""
 import sys
+import threading
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget)
 
 import ayarlar
+import yerel_ceviri
 from altyazi import AltYazi
 from ceviri import Cevirmen
 from tanima import Tanima, mikrofonlar
@@ -78,7 +80,8 @@ class Panel(QWidget):
         k.cevrildi.connect(self._cevrildi)
         k.hata.connect(self._hata)
         self.tanima = Tanima(k.hazir.emit, k.gecici.emit, k.kesin.emit, k.seviye.emit, k.hata.emit, k.bilgi.emit)
-        self.cevirmen = Cevirmen(k.cevrildi.emit, k.hata.emit)
+        self.cevirmen = Cevirmen(
+            k.cevrildi.emit, k.hata.emit, lambda ad: k.bilgi.emit(f"● Çeviri: {ad}"))
 
         self.altyazi = AltYazi(self.ayar)
         self._kayit_saati = QTimer(self, singleShot=True, interval=500,
@@ -384,6 +387,17 @@ class Panel(QWidget):
         self.model_hazir = True
         self.baslat.setEnabled(True)
         self.durum.setText(f"Hazır · {aygit}")
+        if not yerel_ceviri.indirildi():
+            threading.Thread(target=self._yedek_indir, args=(aygit,), daemon=True).start()
+
+    def _yedek_indir(self, aygit):
+        """Kota dolarsa kullanılacak çeviri modelini önceden indirir (bir kez)."""
+        self.kopru.bilgi.emit("Yedek çeviri modeli indiriliyor (1,4 GB)…")
+        try:
+            yerel_ceviri.indir()
+            self.kopru.bilgi.emit(f"Hazır · {aygit} · yedek model indi")
+        except Exception as e:
+            self.kopru.hata.emit(f"Yedek çeviri modeli indirilemedi, sonraki açılışta denenecek ({type(e).__name__})")
 
     def _ac_kapat(self):
         self._durdur() if self.dinliyor else self._baslat()

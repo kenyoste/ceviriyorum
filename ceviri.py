@@ -1,13 +1,17 @@
-"""Ücretsiz çeviri: Google'ın anahtarsız adresi, olmazsa MyMemory.
+"""Ücretsiz çeviri: Google'ın anahtarsız adresi, olmazsa MyMemory, o da olmazsa
+bilgisayardaki model.
 
 Tek bir arka plan iş parçacığı çalışır. Kesinleşen cümleler sırayla çevrilir;
 henüz söylenmekte olan cümlenin yalnızca en son hâli çevrilir.
 """
 import html
 import threading
+import time
 from collections import OrderedDict, deque
 
 import requests
+
+import yerel_ceviri
 
 _oturum = requests.Session()
 
@@ -17,7 +21,7 @@ def _google(metin, kaynak, hedef):
     r = _oturum.get(
         "https://translate.googleapis.com/translate_a/single",
         params={"client": "gtx", "sl": kaynak, "tl": hedef, "dt": "t", "q": metin},
-        timeout=6,
+        timeout=4,
     )
     r.raise_for_status()
     return "".join(p[0] for p in r.json()[0] if p[0]).strip()
@@ -27,39 +31,60 @@ def _mymemory(metin, kaynak, hedef):
     r = _oturum.get(
         "https://api.mymemory.translated.net/get",
         params={"q": metin[:450], "langpair": f"{kaynak}|{hedef}"},
-        timeout=8,
+        timeout=5,
     )
     r.raise_for_status()
     veri = r.json()
-    if int(veri.get("responseStatus", 0)) != 200:
-        raise RuntimeError("MyMemory kotası dolmuş olabilir")
-    return html.unescape(veri["responseData"]["translatedText"]).strip()
+    durum = int(veri.get("responseStatus", 0))
+    sonuc = (veri.get("responseData") or {}).get("translatedText") or ""
+    if durum == 429 or "MYMEMORY WARNING" in sonuc:
+        raise KotaDoldu("MyMemory günlük kotası doldu")
+    if durum != 200:
+        raise RuntimeError("MyMemory yanıt vermedi")
+    return html.unescape(sonuc).strip()
 
 
-_bellek: "OrderedDict[tuple, str]" = OrderedDict()
+class KotaDoldu(RuntimeError):
+    pass
 
 
-def cevir(metin: str, kaynak: str, hedef: str) -> str:
+_bellek: "OrderedDict[tuple, tuple]" = OrderedDict()
+_bekle = {}     # servis adı -> bu ana kadar denenmeyecek
+
+
+def cevir(metin: str, kaynak: str, hedef: str) -> tuple:
+    """(çeviri, kullanılan servis) döndürür."""
     if kaynak == hedef:
-        return metin
+        return metin, ""
     anahtar = (metin, kaynak, hedef)
     if anahtar in _bellek:
         return _bellek[anahtar]
-    try:
-        sonuc = _google(metin, kaynak, hedef)
-    except Exception:
-        sonuc = _mymemory(metin, kaynak, hedef)
-    _bellek[anahtar] = sonuc
-    if len(_bellek) > 500:
-        _bellek.popitem(last=False)
-    return sonuc
+    hata = RuntimeError("çeviri servisi yok")
+    for ad, servis in (("Google", _google), ("MyMemory", _mymemory)):
+        if time.monotonic() < _bekle.get(ad, 0):
+            continue
+        try:
+            sonuc = _bellek[anahtar] = servis(metin, kaynak, hedef), ad
+            if len(_bellek) > 500:
+                _bellek.popitem(last=False)
+            return sonuc
+        except Exception as e:
+            # çalışmayan servisi her cümlede yeniden deneyip bekletme
+            _bekle[ad] = time.monotonic() + (3600 if isinstance(e, KotaDoldu) else 60)
+            hata = e
+    if not yerel_ceviri.indirildi():
+        _bekle.clear()
+        raise hata
+    return yerel_ceviri.cevir(metin, kaynak, hedef), "bilgisayardaki model"
 
 
 class Cevirmen:
-    def __init__(self, sonuc_geldi, hata_oldu):
+    def __init__(self, sonuc_geldi, hata_oldu, servis_degisti=lambda ad: None):
         """sonuc_geldi(no, metin, ceviri, kesin) ve hata_oldu(mesaj) arka plandan çağrılır."""
         self._sonuc = sonuc_geldi
         self._hata = hata_oldu
+        self._servis_degisti = servis_degisti
+        self._servis = "Google"
         self._kesinler = deque()
         self._gecici = None
         self._kosul = threading.Condition()
@@ -86,6 +111,10 @@ class Cevirmen:
                     is_, self._gecici = self._gecici, None
             no, metin, kaynak, hedef, kesin = is_
             try:
-                self._sonuc(no, metin, cevir(metin, kaynak, hedef), kesin)
+                ceviri, servis = cevir(metin, kaynak, hedef)
+                if servis and servis != self._servis:
+                    self._servis = servis
+                    self._servis_degisti(servis)
+                self._sonuc(no, metin, ceviri, kesin)
             except Exception as e:
-                self._hata(f"Çeviri yapılamadı: internet bağlantısını kontrol et ({type(e).__name__})")
+                self._hata(f"Çeviri yapılamadı: internet bağlantısını kontrol et, yedek model henüz inmemiş ({type(e).__name__})")

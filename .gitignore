@@ -1,6 +1,7 @@
 venv/
 model/
 model-small/
+model-ceviri/
 build/
 dist/
 __pycache__/
