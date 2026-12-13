@@ -2,9 +2,8 @@
 import re
 import threading
 
-from ayarlar import KOK
-
-MODEL = "JustFrederik/nllb-200-distilled-1.3B-ct2-int8"
+from kurulum import YEDEK_KLASOR as KLASOR
+from kurulum import yedek_var as indirildi
 
 # uygulamadaki dil kodu -> NLLB dil kodu
 KODLAR = {
@@ -13,8 +12,6 @@ KODLAR = {
     "az": "azj_Latn", "fa": "pes_Arab", "ur": "urd_Arab", "id": "ind_Latn", "zh": "zho_Hans",
     "ja": "jpn_Jpan", "ko": "kor_Hang",
 }
-KLASOR = KOK / "model-ceviri"
-
 _kilit = threading.Lock()
 _model = None
 _sp = None

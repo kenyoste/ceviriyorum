@@ -11,9 +11,10 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget)
 
 import ayarlar
+import kurulum
 import yerel_ceviri
 from altyazi import AltYazi
-from ceviri import Cevirmen
+from ceviri import Cevirmen, _google
 from tanima import Tanima, mikrofonlar
 
 GORUNUM = """
@@ -60,6 +61,9 @@ class Kopru(QObject):
     cevrildi = Signal(int, str, str, bool)
     seviye = Signal(float)
     bilgi = Signal(str)
+    ilerleme = Signal(str, float)
+    kuruldu = Signal(str)
+    ana_hazir = Signal()
     hata = Signal(str)
 
 
@@ -75,11 +79,16 @@ class Panel(QWidget):
         self.kopru = k = Kopru()
         k.hazir.connect(self._model_hazir)
         k.bilgi.connect(lambda m: self.durum.setText(m))
+        k.ilerleme.connect(self._ilerleme)
+        k.kuruldu.connect(self._kuruldu)
+        k.ana_hazir.connect(self._modeli_yukle)
+        self.kart = kurulum.ekran_karti()
+        self.kuruluyor = False
         k.gecici.connect(lambda n, m, d: self._tanindi(n, m, d, False))
         k.kesin.connect(lambda n, m, d: self._tanindi(n, m, d, True))
         k.cevrildi.connect(self._cevrildi)
         k.hata.connect(self._hata)
-        self.tanima = Tanima(k.hazir.emit, k.gecici.emit, k.kesin.emit, k.seviye.emit, k.hata.emit, k.bilgi.emit)
+        self.tanima = Tanima(k.hazir.emit, k.gecici.emit, k.kesin.emit, k.seviye.emit, k.hata.emit)
         self.cevirmen = Cevirmen(
             k.cevrildi.emit, k.hata.emit, lambda ad: k.bilgi.emit(f"● Çeviri: {ad}"))
 
@@ -91,7 +100,7 @@ class Panel(QWidget):
         self.altyazi.tasindi.connect(self._konum_tasindi)
         self.altyazi.show()
         self._ornek()
-        self.tanima.modeli_yukle()
+        self._baslangic_kontrolu()
 
     # ================= arayüz =================
     def _kur(self):
@@ -104,7 +113,7 @@ class Panel(QWidget):
         ust = QHBoxLayout()
         ust.addWidget(QLabel("Çeviriyorum", objectName="baslik"))
         ust.addStretch()
-        self.durum = QLabel("Model yükleniyor…", objectName="soluk")
+        self.durum = QLabel("Kontrol ediliyor…", objectName="soluk")
         ust.addWidget(self.durum)
         ana.addLayout(ust)
 
@@ -139,10 +148,12 @@ class Panel(QWidget):
         self.baslat.setEnabled(False)
         ana.addWidget(self.baslat)
 
-        sekmeler = QTabWidget()
+        self.sekmeler = sekmeler = QTabWidget()
         sekmeler.addTab(self._stil_sekmesi(), "Yazı stili")
         sekmeler.addTab(self._yerlesim_sekmesi(), "Ekran")
         sekmeler.addTab(self._kayit_sekmesi(), "Konuşma kaydı")
+        self.kurulum_sekmesi = self._kurulum_sekmesi()
+        sekmeler.addTab(self.kurulum_sekmesi, "Kurulum ve kontrol")
         ana.addWidget(sekmeler, 1)
 
     def _kart(self):
@@ -228,7 +239,8 @@ class Panel(QWidget):
         akis.addItem("Anlık (konuşurken akar)", "anlik")
         akis.setCurrentIndex(max(0, akis.findData(self.ayar["akis"])))
         akis.currentIndexChanged.connect(
-            lambda: (self.ayar.__setitem__("akis", akis.currentData()), self._kayit_saati.start()))
+            lambda: (self.ayar.__setitem__("akis", akis.currentData()), self._kayit_saati.start(),
+                     setattr(self.tanima, "ara_yaz", akis.currentData() == "anlik")))
         g.addWidget(QLabel("Akış"), 8, 0)
         g.addWidget(akis, 8, 1, 1, 3)
 
@@ -329,6 +341,135 @@ class Panel(QWidget):
         d.addLayout(alt)
         return kap
 
+    # ================= kurulum ve kontrol =================
+    def _kurulum_sekmesi(self):
+        kap = QWidget()
+        d = QVBoxLayout(kap)
+        d.setContentsMargins(0, 10, 0, 0)
+        kart, g = self._kart()
+        self.denetim = {}
+        for sira, (anahtar, ad) in enumerate((
+                ("kart", "Ekran kartı"), ("kutuphane", "Kart kütüphaneleri"),
+                ("model", "Tanıma modelleri"), ("yedek", "Yedek çeviri modeli"),
+                ("mikrofon", "Mikrofon"), ("internet", "Çeviri bağlantısı"))):
+            g.addWidget(QLabel(ad), sira, 0)
+            self.denetim[anahtar] = QLabel("…", objectName="soluk", wordWrap=True)
+            g.addWidget(self.denetim[anahtar], sira, 1)
+        g.setColumnStretch(1, 1)
+
+        self.kur_dugmesi = QPushButton("Eksikleri indir", objectName="baslat", clicked=self._indir)
+        g.addWidget(self.kur_dugmesi, 6, 0, 1, 2)
+        self.cubuk = QProgressBar(textVisible=False, maximum=1000)
+        g.addWidget(self.cubuk, 7, 0, 1, 2)
+        self.cubuk_yazisi = QLabel("", objectName="soluk", wordWrap=True)
+        g.addWidget(self.cubuk_yazisi, 8, 0, 1, 2)
+        g.addWidget(QPushButton("Yeniden kontrol et", clicked=self._kontrol_et), 9, 0, 1, 2)
+        d.addWidget(kart)
+        d.addStretch()
+        return kap
+
+    def _kontrol_et(self):
+        def yaz(anahtar, tamam, yazi):
+            self.denetim[anahtar].setText(("✔ " if tamam else "✖ ") + yazi)
+            self.denetim[anahtar].setStyleSheet(f"color:{'#4ade80' if tamam else '#fbbf24'};")
+
+        if self.kart:
+            yaz("kart", True, f"{self.kart[0]} ({self.kart[1]:.0f} GB)")
+            var = kurulum.kutuphaneler_var()
+            yaz("kutuphane", var, "kurulu" if var else "indirilecek (1,2 GB)")
+        else:
+            yaz("kart", True, "NVIDIA kart yok, işlemci kullanılacak")
+            yaz("kutuphane", True, "gerekmiyor")
+        var = sum(kurulum.model_var(a) for a in kurulum.MODELLER)
+        hepsi = var == len(kurulum.MODELLER)
+        yaz("model", hepsi, "kurulu" if hepsi else f"{var}/{len(kurulum.MODELLER)} kurulu")
+        yedek = kurulum.yedek_var()
+        yaz("yedek", yedek, "kurulu" if yedek else "indirilecek")
+        adlar = [a for a, _ in mikrofonlar()]
+        yaz("mikrofon", bool(adlar), f"{len(adlar)} mikrofon bulundu" if adlar else "mikrofon bulunamadı")
+
+        self.denetim["internet"].setText("deneniyor…")
+
+        def internet():
+            try:
+                _google("merhaba", "tr", "en")
+                self.kopru.ilerleme.emit("internet:1", 0)
+            except Exception:
+                self.kopru.ilerleme.emit("internet:0", 0)
+
+        threading.Thread(target=internet, daemon=True).start()
+
+        if not self.kuruluyor:
+            gb = sum(e[1] for e in kurulum.eksikler(self.kart))
+            self.kur_dugmesi.setEnabled(gb > 0)
+            self.kur_dugmesi.setText(f"Eksikleri indir ({gb:.1f} GB)" if gb else "Her şey hazır")
+
+    def _baslangic_kontrolu(self):
+        self._kontrol_et()
+        eksik = kurulum.eksikler(self.kart)
+        if kurulum.model_var(kurulum.onerilen_model(self.kart)):
+            self._modeli_yukle()
+        else:
+            self.sekmeler.setCurrentWidget(self.kurulum_sekmesi)
+        if eksik:
+            self._indir()       # her şey kendiliğinden iner, kullanıcıya bir şey sorulmaz
+
+    def _modeli_yukle(self):
+        if self.tanima.model is None and not self.tanima.yukleniyor:
+            self.durum.setText("Model yükleniyor…")
+            self.tanima.modeli_yukle(kurulum.onerilen_model(self.kart))
+
+    def _indir(self):
+        eksik = kurulum.eksikler(self.kart)
+        if self.kuruluyor or not eksik:
+            return
+        self.kuruluyor = True
+        self.kur_dugmesi.setEnabled(False)
+        self.kur_dugmesi.setText("İndiriliyor…")
+        ana = kurulum.onerilen_model(self.kart)
+
+        def calis():
+            son = [0.0]
+
+            def ilerleme(yazi, oran):
+                if oran >= 1 or time.monotonic() - son[0] > 0.2:
+                    son[0] = time.monotonic()
+                    self.kopru.ilerleme.emit(yazi, oran)
+
+            def bitti(ad):
+                if ad == ana:       # kalanlar inerken dinleme başlayabilir
+                    self.kopru.ana_hazir.emit()
+
+            try:
+                kurulum.kur(eksik, ilerleme, bitti)
+                self.kopru.kuruldu.emit("")
+            except Exception as e:
+                self.kopru.kuruldu.emit(f"{type(e).__name__}: {e}")
+
+        threading.Thread(target=calis, daemon=True).start()
+
+    def _ilerleme(self, yazi, oran):
+        if yazi.startswith("internet:"):
+            tamam = yazi.endswith("1")
+            self.denetim["internet"].setText("✔ çalışıyor" if tamam else "✖ ulaşılamadı")
+            self.denetim["internet"].setStyleSheet(f"color:{'#4ade80' if tamam else '#fbbf24'};")
+            return
+        self.cubuk.setValue(int(oran * 1000))
+        self.cubuk_yazisi.setText(f"{yazi}: %{oran * 100:.0f}")
+        if self.tanima.model is None and not self.tanima.yukleniyor:
+            self.durum.setText("İndiriliyor…")
+
+    def _kuruldu(self, hata):
+        self.kuruluyor = False
+        if hata:
+            self.cubuk_yazisi.setText(f"İndirme yarıda kaldı: {hata}. Düğmeye basınca kaldığı yerden sürer.")
+            if self.tanima.model is None:
+                self.durum.setText("Kurulum tamamlanmadı")
+        else:
+            self.cubuk.setValue(1000)
+            self.cubuk_yazisi.setText("Kurulum tamam.")
+        self._kontrol_et()
+
     # ================= olaylar =================
     def _gorunum_degisti(self):
         self.altyazi.yenile()
@@ -387,22 +528,14 @@ class Panel(QWidget):
         self.model_hazir = True
         self.baslat.setEnabled(True)
         self.durum.setText(f"Hazır · {aygit}")
-        if not yerel_ceviri.indirildi():
-            threading.Thread(target=self._yedek_indir, args=(aygit,), daemon=True).start()
-
-    def _yedek_indir(self, aygit):
-        """Kota dolarsa kullanılacak çeviri modelini önceden indirir (bir kez)."""
-        self.kopru.bilgi.emit("Yedek çeviri modeli indiriliyor (1,4 GB)…")
-        try:
-            yerel_ceviri.indir()
-            self.kopru.bilgi.emit(f"Hazır · {aygit} · yedek model indi")
-        except Exception as e:
-            self.kopru.hata.emit(f"Yedek çeviri modeli indirilemedi, sonraki açılışta denenecek ({type(e).__name__})")
+        self._kontrol_et()
 
     def _ac_kapat(self):
         self._durdur() if self.dinliyor else self._baslat()
 
     def _baslat(self):
+        # cümle cümle akışta ara yazıya gerek yok; işlemci boşuna yorulmasın
+        self.tanima.ara_yaz = self.ayar["akis"] == "anlik"
         try:
             self.tanima.baslat(self.ayar["mikrofon"], self.ayar["kaynak"])
         except Exception as e:
@@ -504,14 +637,25 @@ class Panel(QWidget):
 
 
 def kontrol():
-    """`--kontrol`: yedek çeviri modelini dener, sonucu kontrol.txt dosyasına yazar."""
-    from tanima import _cuda_yollari
+    """`--kontrol` (ve `--kur`): pencere açmadan kurup/deneyip sonucu kontrol.txt'ye yazar."""
+    from tanima import Tanima, _cuda_yollari
+    satirlar = []
     try:
-        _cuda_yollari()
-        sonuc = yerel_ceviri.cevir("Bugün hava çok güzel.", "tr", "en")
+        kart = kurulum.ekran_karti()
+        ad = kurulum.onerilen_model(kart)
+        satirlar.append(f"kart={kart} model={ad}")
+        if "--kur" in sys.argv:
+            kurulum.kur(kurulum.eksikler(kart), lambda *a: None)
+        sonuc = []
+        t = Tanima(sonuc.append, None, None, None, sonuc.append)
+        t._yukle(ad)
+        satirlar.append(f"tanima={sonuc}")
+        if kurulum.yedek_var():
+            _cuda_yollari()
+            satirlar.append("yedek=" + yerel_ceviri.cevir("Bugün hava çok güzel.", "tr", "en"))
     except Exception as e:
-        sonuc = f"HATA: {type(e).__name__}: {e}"
-    (ayarlar.KOK / "kontrol.txt").write_text(sonuc, encoding="utf-8")
+        satirlar.append(f"HATA: {type(e).__name__}: {e}")
+    (ayarlar.KOK / "kontrol.txt").write_text("\n".join(satirlar), encoding="utf-8")
 
 
 def main():
@@ -520,7 +664,7 @@ def main():
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("kenyoste.ceviriyorum")
-    if "--kontrol" in sys.argv:
+    if "--kontrol" in sys.argv or "--kur" in sys.argv:
         return kontrol()
     uygulama = QApplication(sys.argv)
     uygulama.setStyle("Fusion")

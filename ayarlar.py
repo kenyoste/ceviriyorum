@@ -1,11 +1,14 @@
 """Ayarların okunup yazılması, diller ve hazır alt yazı stilleri."""
 import json
+import os
 import sys
 from pathlib import Path
 
-# exe olarak çalışırken: ayarlar ve model exe'nin yanında, yazı tipi ve simge paketin içinde
+# exe olarak çalışırken ayarlar ve modeller kullanıcı klasöründe (exe nereye indirilirse indirilsin),
+# yazı tipi ve simge paketin içinde
 if getattr(sys, "frozen", False):
-    KOK = Path(sys.executable).resolve().parent
+    KOK = Path(os.environ["LOCALAPPDATA"]) / "Ceviriyorum"
+    KOK.mkdir(parents=True, exist_ok=True)
     KAYNAKLAR = Path(sys._MEIPASS)
 else:
     KOK = KAYNAKLAR = Path(__file__).resolve().parent

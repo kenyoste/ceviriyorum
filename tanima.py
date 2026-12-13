@@ -1,14 +1,12 @@
 """Mikrofonu dinler, konuşmayı ekran kartında Whisper ile canlı yazıya döker."""
 import os
 import queue
-import sys
 import threading
 import time
-from pathlib import Path
 
 import numpy as np
 
-from ayarlar import KAYNAKLAR, KOK
+import kurulum
 
 HIZ = 16000                 # Whisper'ın örnekleme hızı
 SESSIZLIK_SN = 0.7          # bu kadar susunca cümle biter
@@ -21,12 +19,10 @@ UYDURMALAR = ("altyazı m.k", "izlediğiniz için teşekkür", "abone olmayı", 
 
 
 def _cuda_yollari():
-    """pip ile kurulan NVIDIA DLL'lerini Windows'a tanıt."""
-    paketler = (KAYNAKLAR if getattr(sys, "frozen", False)
-                else Path(sys.prefix) / "Lib" / "site-packages") / "nvidia"
-    for bin_ in paketler.glob("*/bin"):
-        os.add_dll_directory(str(bin_))
-        os.environ["PATH"] = str(bin_) + os.pathsep + os.environ["PATH"]
+    """NVIDIA DLL klasörlerini Windows'a tanıt."""
+    for klasor in kurulum.kutuphane_klasorleri():
+        os.add_dll_directory(str(klasor))
+        os.environ["PATH"] = str(klasor) + os.pathsep + os.environ["PATH"]
 
 
 def mikrofonlar() -> list:
@@ -38,15 +34,17 @@ def mikrofonlar() -> list:
 
 
 class Tanima:
-    def __init__(self, hazir, gecici, kesin, seviye, hata, bilgi=lambda m: None):
+    def __init__(self, hazir, gecici, kesin, seviye, hata):
         """Tüm geri çağrılar arka plan iş parçacıklarından gelir.
 
         hazir(aygit_adi), gecici(no, metin, dil), kesin(no, metin, dil),
-        seviye(0..1), hata(mesaj), bilgi(mesaj)
+        seviye(0..1), hata(mesaj)
         """
         self._hazir, self._gecici, self._kesin = hazir, gecici, kesin
-        self._seviye, self._hata, self._bilgi = seviye, hata, bilgi
+        self._seviye, self._hata = seviye, hata
+        self.ara_yaz = True         # cümle bitmeden geçici yazı üretilsin mi
         self.model = None
+        self.yukleniyor = False
         self._kuyruk = queue.Queue()
         self._dur = threading.Event()
         self._is = None
@@ -54,42 +52,34 @@ class Tanima:
         self._no = 0
 
     # ---------- model ----------
-    def modeli_yukle(self):
-        threading.Thread(target=self._yukle, daemon=True).start()
+    def modeli_yukle(self, ad: str):
+        """ad: kurulum.MODELLER anahtarı; dosyaları indirilmiş olmalı."""
+        self.model = None
+        self.yukleniyor = True
+        threading.Thread(target=self._yukle, args=(ad,), daemon=True).start()
 
-    def _yukle(self):
+    def _yukle(self, ad):
         try:
             _cuda_yollari()
-            import ctranslate2
             from faster_whisper import WhisperModel
-            from faster_whisper.utils import download_model
-            ekran_karti = ctranslate2.get_cuda_device_count() > 0
-
-            def getir(ad, klasor):
-                if not (klasor / "model.bin").exists():
-                    boyut = "1,6 GB" if ad == "large-v3-turbo" else "0,5 GB"
-                    self._bilgi(f"İlk açılış: model indiriliyor ({boyut}), bekle…")
-                    download_model(ad, output_dir=str(klasor))
-                    self._bilgi("Model yükleniyor…")
-                return str(klasor)
-
+            klasor = str(kurulum.model_klasoru(ad))
             model = None
-            if ekran_karti:
+            if kurulum.ekran_karti() and kurulum.kutuphaneler_var():
                 try:
-                    model = WhisperModel(getir("large-v3-turbo", KOK / "model"),
-                                         device="cuda", compute_type="int8_float16")
+                    model = WhisperModel(klasor, device="cuda", compute_type="int8_float16")
                     list(model.transcribe(np.zeros(HIZ, np.float32), language="en")[0])
                     aygit = "Ekran kartı"
                 except Exception as e:
                     print("CUDA açılamadı, işlemciye geçiliyor:", e)
                     model = None
             if model is None:
-                # işlemcide turbo canlı kullanım için çok yavaş
-                model = WhisperModel(getir("small", KOK / "model-small"), device="cpu", compute_type="int8")
-                aygit = "İşlemci (küçük model)"
+                model = WhisperModel(klasor, device="cpu", compute_type="int8")
+                aygit = "İşlemci"
             self.model = model
+            self.yukleniyor = False
             self._hazir(aygit)
         except Exception as e:
+            self.yukleniyor = False
             self._hata(f"Konuşma tanıma modeli yüklenemedi: {e}")
 
     # ---------- dinleme ----------
@@ -179,7 +169,7 @@ class Tanima:
                     cumle = cumle[kes:]
                     self._no += 1
                     son_yazim = 0.0
-                elif sure >= 0.6 and time.monotonic() - son_yazim >= ARA_SN:
+                elif self.ara_yaz and sure >= 0.6 and time.monotonic() - son_yazim >= ARA_SN:
                     metin, algilanan = self._yaziya_dok(cumle, dil)
                     son_yazim = time.monotonic()
                     if metin:
