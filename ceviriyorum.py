@@ -503,12 +503,25 @@ class Panel(QWidget):
         QApplication.quit()
 
 
+def kontrol():
+    """`--kontrol`: yedek çeviri modelini dener, sonucu kontrol.txt dosyasına yazar."""
+    from tanima import _cuda_yollari
+    try:
+        _cuda_yollari()
+        sonuc = yerel_ceviri.cevir("Bugün hava çok güzel.", "tr", "en")
+    except Exception as e:
+        sonuc = f"HATA: {type(e).__name__}: {e}"
+    (ayarlar.KOK / "kontrol.txt").write_text(sonuc, encoding="utf-8")
+
+
 def main():
     if sys.stdout is None:      # pythonw: konsol yok, hataları dosyaya yaz
         sys.stdout = sys.stderr = open(ayarlar.KOK / "hata.log", "w", encoding="utf-8", buffering=1)
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("kenyoste.ceviriyorum")
+    if "--kontrol" in sys.argv:
+        return kontrol()
     uygulama = QApplication(sys.argv)
     uygulama.setStyle("Fusion")
     for font in (ayarlar.KAYNAKLAR / "fontlar").glob("*.ttf"):

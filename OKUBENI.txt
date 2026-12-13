@@ -3,6 +3,7 @@
 1. Zip'i bir klasöre çıkarın (Program Files dışında bir yer).
 2. Ceviriyorum.exe dosyasını çalıştırın.
 3. İlk açılışta konuşma tanıma modeli indirilir (NVIDIA kartta 1,6 GB, yoksa 0,5 GB).
+   Ardından yedek çeviri modeli arka planda iner (1,4 GB, ticari kullanıma kapalı: CC-BY-NC).
 
 Windows "bilinmeyen yayıncı" uyarısı verirse: "Ek bilgi" > "Yine de çalıştır".
 Kaynak kod: https://github.com/kenyoste/ceviriyorum

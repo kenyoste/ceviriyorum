@@ -14,7 +14,7 @@ Mikrofonu dinler, konuşmayı yazıya döker, seçtiğin dile çevirir ve ekran�
 
 1. Zip'i bir klasöre çıkar (Program Files dışında).
 2. `Ceviriyorum.exe` dosyasını çalıştır.
-3. İlk açılışta konuşma tanıma modeli indirilir (NVIDIA kartta 1,6 GB, yoksa 0,5 GB).
+3. İlk açılışta konuşma tanıma modeli indirilir (NVIDIA kartta 1,6 GB, yoksa 0,5 GB), ardından arka planda yedek çeviri modeli (1,4 GB).
 
 Exe imzasız olduğu için Windows "bilinmeyen yayıncı" uyarısı verebilir: **Ek bilgi → Yine de çalıştır**.
 
