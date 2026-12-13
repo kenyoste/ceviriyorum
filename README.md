@@ -4,11 +4,13 @@ Mikrofonu dinler, konuşmayı yazıya döker, seçtiğin dile çevirir ve ekran�
 
 *Free live speech translation subtitles for Windows: local Whisper recognition, always-on-top stylable overlay.*
 
+**Web sürümü:** kurulum yapmadan tarayıcıda denemek için [kenyoste.com/ceviriyorum](https://kenyoste.com/ceviriyorum/). Bu depo masaüstü programını içerir.
+
 ![Hazır alt yazı stilleri](docs/altyazi.png)
 
 ## İndir
 
-**[Windows exe (zip, yaklaşık 1,3 GB)](https://github.com/kenyoste/ceviriyorum-masaustu/releases/latest/download/Ceviriyorum-windows-x64.zip)**
+**[Windows exe (zip, yaklaşık 1,3 GB)](https://github.com/kenyoste/ceviriyorum/releases/latest/download/Ceviriyorum-windows-x64.zip)**
 
 1. Zip'i bir klasöre çıkar (Program Files dışında).
 2. `Ceviriyorum.exe` dosyasını çalıştır.
